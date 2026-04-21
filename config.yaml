@@ -1,0 +1,60 @@
+parse_ymmp:
+  ymmp_file: "./data/EX1/EX1.ymmp"
+
+create_dataset:
+  source_media_path: "./data/EX1/EX1.mp4"
+
+merge_metadata:
+  input_files:
+    - "./data/EX1/EX1.jsonl"
+    - "./data/EX2/EX2.jsonl"
+  output_file: "./data/metadata_combined.jsonl"
+
+train_whisper:
+  # モデル設定
+  model:
+    model_name_or_path: "openai/whisper-large-v3"
+    language: "ja"
+    task: "transcribe"
+
+  # データ設定
+  data:
+    dataset_path: "./data/metadata_combined.jsonl"
+    test_split_percentage: 0.1
+
+  # 学習ハイパーパラメータ
+  training:
+    output_dir: "./whisper-large-v3-ja-qlora-finetuned"
+    per_device_train_batch_size: 4
+    per_device_eval_batch_size: 2
+    gradient_accumulation_steps: 4
+    learning_rate: 1.0e-5
+    lr_scheduler_type: "linear"
+    warmup_steps: 200
+    max_steps: 5000
+    save_steps: 250
+    save_total_limit: 3
+    eval_steps: 250
+    logging_steps: 50
+
+  # LoRA 設定
+  lora:
+    r: 32
+    lora_alpha: 64
+    target_modules:
+      - "q_proj"
+      - "v_proj"
+      - "k_proj"
+      - "out_proj"
+      - "fc1"
+      - "fc2"
+    lora_dropout: 0.05
+
+inference:
+  base_model: "openai/whisper-large-v3"
+  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/checkpoint-2000"
+  audio_file_path: "./EX3.mp4"
+  output_subtitle_file: "字幕.txt"
+  gpu_batch_size: 4
+  pyannote_model: "pyannote/speaker-diarization-3.1"
+  ffmpeg_bin_path: null  # FFmpegがPATHにある場合は null
