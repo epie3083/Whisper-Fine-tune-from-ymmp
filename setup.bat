@@ -31,7 +31,7 @@ call %VENV_DIR%\Scripts\activate.bat
 
 echo.
 echo [1/4] pip を更新中...
-pip install --upgrade pip
+python -m pip install --upgrade pip
 
 echo.
 echo [2/4] PyTorch (CUDA %CUDA_VERSION%) をインストール中...

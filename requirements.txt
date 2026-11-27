@@ -1,3 +1,5 @@
+# Keep this file ASCII only: older pip reads it as cp932 on Japanese Windows.
+
 # Hugging Face
 transformers==4.57.0
 datasets==4.2.0
@@ -5,25 +7,25 @@ evaluate==0.4.6
 accelerate==1.10.1
 peft==0.17.1
 
-# 量子化
+# Quantization
 bitsandbytes==0.48.1
 
-# 音声処理
+# Audio
 librosa==0.11.0
 
-# 話者分離
+# Speaker diarization
 pyannote.audio==3.1.1
 
-# CER計算
+# CER
 jiwer==4.0.0
 
-# 雑音収集時の発話検出
+# Voice activity detection (noise collection)
 silero-vad==5.1.2
 
-# データ処理
+# Data
 numpy==1.26.4
 pandas==2.3.2
 
-# ユーティリティ
+# Utilities
 tqdm==4.67.1
 PyYAML==6.0.3
