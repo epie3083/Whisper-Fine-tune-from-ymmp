@@ -7,7 +7,7 @@ import numpy as np
 from config_loader import load_config
 from augment import SAMPLE_RATE, list_noise_files, load_random_segment, mix_noise
 from filter_dataset import read_jsonl
-from projects import held_out_jsonl
+from projects import held_out_jsonls
 from text_utils import corpus_cer
 
 
@@ -28,11 +28,9 @@ def main():
     config = load_config()
     cfg = config["evaluate"]
 
-    paths = [held_out_jsonl(config, role) for role in ("validation", "test")]
-    datasets = [path for path in paths if path and os.path.isfile(path)]
+    datasets = [path for path in held_out_jsonls(config) if path and os.path.isfile(path)]
     if not datasets:
-        print("エラー: 評価用データがありません。projects.validation か test を指定して "
-              "merge_metadata.py を実行してください。", file=sys.stderr)
+        print("エラー: 評価用データがありません。merge_metadata.py を実行してください。", file=sys.stderr)
         sys.exit(1)
 
     import torch

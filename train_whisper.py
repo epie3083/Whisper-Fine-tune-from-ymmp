@@ -32,7 +32,7 @@ from peft import (
 from config_loader import load_config
 from augment import WhisperTransform, list_noise_files
 from filter_dataset import read_jsonl
-from projects import held_out_jsonl
+from projects import held_out_jsonls
 from text_utils import corpus_cer
 
 # Whisperのデコーダが扱える最大トークン数
@@ -63,7 +63,7 @@ def load_splits(data_cfg, eval_paths):
         validation = load_dataset("json", data_files=validation_path, split="train")
         splits = DatasetDict({"train": raw, "validation": validation})
     else:
-        print("警告: projects.validation が未設定のため、ランダム分割します。"
+        print("警告: 評価用のフォルダがないため、ランダム分割します。"
               "同じ動画が学習と評価の両方に入るため、CERは実際より良く出ます。", file=sys.stderr)
         split = raw.train_test_split(test_size=data_cfg['test_split_percentage'], seed=42)
         splits = DatasetDict({"train": split["train"], "validation": split["test"]})
@@ -196,7 +196,7 @@ def main():
     print("-----------------------\n")
 
     print(f"データセット '{data_cfg['dataset_path']}' をロード中...")
-    dataset = load_splits(data_cfg, [held_out_jsonl(config, 'validation'), held_out_jsonl(config, 'test')])
+    dataset = load_splits(data_cfg, held_out_jsonls(config))
 
     def is_valid_sample(sample):
         audio_path = sample["audio"]

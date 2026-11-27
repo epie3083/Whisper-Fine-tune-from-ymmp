@@ -28,13 +28,16 @@ YMM4（ゆっくりムービーメーカー4）のプロジェクトファイル
 3. 各フォルダにjsonl, csv, audios/clip_xxxx.wavが生成されていることを確認してください
 
 ### 評価用データの指定
-- 学習に使わない動画のフォルダ名を、`config.yaml`の`projects.validation`(モデル選択用)と`projects.test`(最終確認用)に書く
-- 指定しなかったフォルダはすべて学習用になります
-- 評価用の字幕は音声と合っているか手で確認してください
+- 指定は不要です。モデル選択用(validation)と最終確認用(test)のフォルダが1つずつ自動で選ばれ、`data/eval_split.json`に記録されます(データを追加しても変わりません)
+- 自分で決める場合は、`config.yaml`の`projects.validation`と`projects.test`にフォルダ名を書く
+- 評価用でないフォルダはすべて学習用になります
+- フォルダが3つ未満のときは自動選択せず、クリップ単位のランダム分割になります
+- 選ばれたフォルダの字幕は、音声と合っているか手で確認してください
+- 学習を始めた後に`eval_split.json`を削除すると、学習に使った動画が評価用になることがあります
 
 ### 抽出データの統合
 1. `python merge_metadata.py`を実行する
-2. `data/`に`metadata_combined.jsonl`(学習用)と、指定があれば`metadata_validation.jsonl`、`metadata_test.jsonl`が生成されます
+2. `data/`に`metadata_combined.jsonl`(学習用)と、評価用の`metadata_validation.jsonl`、`metadata_test.jsonl`が生成されます
 
 ### データの掃除
 1. `python filter_dataset.py`を実行する(入力は`filter_dataset.input_file`。時間がかかります)

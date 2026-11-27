@@ -1,9 +1,11 @@
 # data_dir 内の、動画(音声)と ymmp が1つずつあるフォルダを自動で集める
 projects:
   data_dir: "./data"
-  # 評価に使うフォルダ名を書く（例: ["EX5"]）。書かなかったフォルダはすべて学習用
-  validation: []            # モデル選択用。空ならランダム分割
-  test: []                  # 最終確認用
+  # 評価に使うフォルダ名を書く（例: ["EX5"]）。評価用でないフォルダはすべて学習用
+  validation: []            # モデル選択用。空なら自動選択
+  test: []                  # 最終確認用。空なら自動選択
+  auto_split: true          # 空の側を1フォルダずつ自動で選ぶ（false ならランダム分割）
+  split_file: "./data/eval_split.json"   # 自動選択の記録。削除すると選び直す
 
 merge_metadata:
   output_file: "./data/metadata_combined.jsonl"
