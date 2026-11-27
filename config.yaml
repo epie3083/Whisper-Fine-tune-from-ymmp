@@ -74,7 +74,7 @@ train_whisper:
   training:
     output_dir: "./whisper-large-v3-ja-qlora-finetuned"
     per_device_train_batch_size: 4
-    per_device_eval_batch_size: 2
+    per_device_eval_batch_size: 16
     gradient_accumulation_steps: 4
     learning_rate: 1.0e-5   # 1.0e-4 とも比較する
     lr_scheduler_type: "cosine"
