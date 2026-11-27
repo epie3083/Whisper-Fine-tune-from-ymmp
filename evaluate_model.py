@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from config_loader import load_config
+from config_loader import load_config, require_cuda
 from augment import SAMPLE_RATE, list_noise_files, load_random_segment, mix_noise
 from filter_dataset import read_jsonl
 from projects import held_out_jsonls
@@ -45,8 +45,9 @@ def main():
     else:
         print("警告: 評価用の雑音がないため、雑音追加の評価は行いません。", file=sys.stderr)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
+    require_cuda()
+    device = "cuda"
+    dtype = torch.float16
     processor = WhisperProcessor.from_pretrained(cfg["base_model"])
 
     adapter = cfg.get("adapter_path")
@@ -78,15 +79,14 @@ def main():
                         ids = model.generate(
                             input_features=features.to(device, dtype),
                             language=cfg["language"], task="transcribe", num_beams=cfg["num_beams"],
-                        )
                             no_repeat_ngram_size=cfg["no_repeat_ngram_size"],
+                        )
                     predictions += processor.batch_decode(ids, skip_special_tokens=True)
                 cer = corpus_cer([item["text"] for item in items], predictions)
                 results.append((dataset_path, model_name, condition_name, cer, len(items)))
 
         del model
-        if device == "cuda":
-            torch.cuda.empty_cache()
+        torch.cuda.empty_cache()
 
     print("\n--- 評価結果（CERは低いほど良い） ---")
     for dataset_path, model_name, condition_name, cer, count in sorted(results, key=lambda r: r[0]):

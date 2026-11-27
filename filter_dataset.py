@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from config_loader import load_config
+from config_loader import load_config, require_cuda
 from augment import SAMPLE_RATE, rms
 from text_utils import normalize_for_cer
 
@@ -59,8 +59,9 @@ def transcribe_missing(items, cfg):
         import tqdm
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        dtype = torch.float16 if device == "cuda" else torch.float32
+        require_cuda()
+        device = "cuda"
+        dtype = torch.float16
         processor = WhisperProcessor.from_pretrained(cfg["whisper_model"])
         model = WhisperForConditionalGeneration.from_pretrained(cfg["whisper_model"], torch_dtype=dtype)
         model.to(device).eval()

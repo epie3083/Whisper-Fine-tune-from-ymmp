@@ -44,7 +44,8 @@ if errorlevel 1 (
 
 echo.
 echo [3/4] 依存パッケージをインストール中...
-pip install -r requirements.txt
+REM torch を固定して指定し、依存関係の解決で CPU 版に差し替わらないようにする
+pip install -r requirements.txt torch==%TORCH_VERSION% torchaudio==%TORCH_VERSION%
 if errorlevel 1 (
     echo エラー: 依存パッケージのインストールに失敗しました。
     pause
@@ -54,7 +55,18 @@ if errorlevel 1 (
 echo.
 echo [4/4] インストール確認...
 python -c "import torch; print(f'  PyTorch: {torch.__version__}'); print(f'  CUDA available: {torch.cuda.is_available()}'); print(f'  CUDA device: {torch.cuda.get_device_name(0)}' if torch.cuda.is_available() else '  CUDA: not available')"
-python -c "import transformers, peft, datasets, evaluate, librosa, yaml; print('  All packages OK')"
+python -c "import transformers, peft, datasets, evaluate, librosa, yaml, pyannote.audio, silero_vad, bitsandbytes; print('  All packages OK')"
+if errorlevel 1 (
+    echo エラー: パッケージの読み込みに失敗しました。
+    pause
+    exit /b 1
+)
+python -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 1)"
+if errorlevel 1 (
+    echo エラー: PyTorch が GPU を使えません。CPU版が入っているか、NVIDIAドライバに問題があります。
+    pause
+    exit /b 1
+)
 
 echo.
 echo ============================================
