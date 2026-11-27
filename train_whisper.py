@@ -49,7 +49,9 @@ class DataCollatorSpeechSeq2SeqWithPadding:
         label_features = [{"input_ids": feature["labels"]} for feature in features]
         labels_batch = self.processor.tokenizer.pad(label_features, return_tensors="pt")
         labels = labels_batch["input_ids"].masked_fill(labels_batch.attention_mask.ne(1), -100)
-        if (labels[:, 0] == self.processor.tokenizer.bos_token_id).all().item():
+        # モデルが先頭に <|startoftranscript|> を付けるので、ラベル側の分は除く（bos_token_id とは別の記号）
+        start_token_id = self.processor.tokenizer.convert_tokens_to_ids("<|startoftranscript|>")
+        if (labels[:, 0] == start_token_id).all().item():
             labels = labels[:, 1:]
         batch["labels"] = labels
         return batch
@@ -147,6 +149,8 @@ def main():
     print(f"モデル '{MODEL_NAME_OR_PATH}' をロード中...")
     processor = WhisperProcessor.from_pretrained(MODEL_NAME_OR_PATH, language=LANGUAGE, task=TASK)
     tokenizer = processor.tokenizer
+    # from_pretrained の language/task だけではラベルに言語と task の記号が入らない
+    tokenizer.set_prefix_tokens(language=LANGUAGE, task=TASK)
 
     load_kwargs = {"device_map": "auto"}
     if LOAD_IN_4BIT:
