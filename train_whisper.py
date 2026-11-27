@@ -164,6 +164,8 @@ def main():
     model.generation_config.language = LANGUAGE
     model.generation_config.task = TASK
 
+    # 学習中の評価で繰り返しの暴走がCERを支配しないようにする
+    model.generation_config.no_repeat_ngram_size = training_cfg['generation_no_repeat_ngram_size']
     model.config.forced_decoder_ids = None
     model.config.suppress_tokens = []
     model.config.use_cache = False

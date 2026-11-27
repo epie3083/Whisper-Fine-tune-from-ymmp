@@ -42,7 +42,8 @@ evaluate:
   noise_dir: "./data/noise_eval"
   snr_db: 10
   seed: 42
-  num_beams: 5
+  num_beams: 1              # ビームサーチは短いクリップで繰り返しの暴走が出たため使わない
+  no_repeat_ngram_size: 3   # 同じ並びの繰り返し（暴走）を防ぐ。inference.py と同じ値
   batch_size: 4
 
 train_whisper:
@@ -83,7 +84,8 @@ train_whisper:
     save_total_limit: 3
     eval_steps: 250
     logging_steps: 50
-    generation_num_beams: 5
+    generation_num_beams: 1     # evaluate.num_beams と揃える
+    generation_no_repeat_ngram_size: 3   # evaluate.no_repeat_ngram_size と揃える
     early_stopping_patience: 5  # CERがこの回数の評価で改善しなければ終了
 
   # LoRA 設定

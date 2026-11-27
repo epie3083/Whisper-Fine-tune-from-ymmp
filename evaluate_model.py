@@ -79,6 +79,7 @@ def main():
                             input_features=features.to(device, dtype),
                             language=cfg["language"], task="transcribe", num_beams=cfg["num_beams"],
                         )
+                            no_repeat_ngram_size=cfg["no_repeat_ngram_size"],
                     predictions += processor.batch_decode(ids, skip_special_tokens=True)
                 cer = corpus_cer([item["text"] for item in items], predictions)
                 results.append((dataset_path, model_name, condition_name, cer, len(items)))
