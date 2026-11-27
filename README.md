@@ -21,21 +21,42 @@ YMM4（ゆっくりムービーメーカー4）のプロジェクトファイル
 - **注意**: ymmpファイルの字幕はボイスアイテムを用いていて、文字起こし以外のボイスアイテムを含んでいないことを確認してください
 
 ### ymmpファイル、動画(音声)ファイルからのデータ抽出
-1. config.yamlをメモ帳などのテキストエディタで開き、ymmpファイルと動画(音声)ファイルの位置を`ymmp_file`, `source_media_path`に書き保存する
-2. 事前設定で準備したPowerShell上で`python parse_ymmp.py`を実行する
-3. 同様に`python create_dataset.py`を実行する
-4. ymmpファイルと同じ位置にjsonl, csv, audios/clip_xxxx.wavの各ファイルが生成されていることを確認してください
+`data/`の中の、動画(音声)とymmpが1つずつあるフォルダが自動で対象になります(パスの指定は不要です)。
 
-### 抽出データの統合(任意)
-1. データ抽出で生成された各jsonlファイルのパスをinput_filesに書き保存する
-2. `python merge_metadata.py`を実行する
-3. output_fileに記載されているjsonlファイルが生成されていることを確認してください
+1. 事前設定で準備したPowerShell上で`python parse_ymmp.py`を実行する
+2. 同様に`python create_dataset.py`を実行する
+3. 各フォルダにjsonl, csv, audios/clip_xxxx.wavが生成されていることを確認してください
 
-### 学習
-1. configのモデル、パラメーターなどの情報を必要に応じて変更する
-2. data.dataset_pathに学習に使用するデータのjsonlファイルのパスを書く(データの統合もしくはデータ抽出で生成されたもの)
-3. `python train_whisper.py`を実行する(時間がかかります)
-4. training.output_dirの位置にモデルが保存されていることを確認する
+### 評価用データの指定
+- 学習に使わない動画のフォルダ名を、`config.yaml`の`projects.validation`(モデル選択用)と`projects.test`(最終確認用)に書く
+- 指定しなかったフォルダはすべて学習用になります
+- 評価用の字幕は音声と合っているか手で確認してください
+
+### 抽出データの統合
+1. `python merge_metadata.py`を実行する
+2. `data/`に`metadata_combined.jsonl`(学習用)と、指定があれば`metadata_validation.jsonl`、`metadata_test.jsonl`が生成されます
+
+### データの掃除
+1. `python filter_dataset.py`を実行する(入力は`filter_dataset.input_file`。時間がかかります)
+2. `data/cer_report.csv`をCERの高い順に確認し、字幕が音声と合っていないものの音声パスを`data/exclude.txt`に書く
+3. もう一度実行する(文字起こし結果は再利用されます)
+
+雑音が大きいだけのクリップもCERは高くなるため、字幕が正しければ残してください。
+
+### 雑音素材の収集
+1. `python collect_noise.py`を実行する(学習用の動画は`data/noise_train`、評価用の動画は`data/noise_eval`に出力)
+2. 出力された音声をいくつか聴き、人の声が入っていないことを確認する
+- ゲームのBGMや効果音のファイル(wav, flac, ogg, mp3)を`data/noise_train`に追加することもできます
+
+### 学習と評価
+1. `python evaluate_model.py`を実行し、学習前(元モデル)のCERを控える
+2. `python train_whisper.py`を実行する(時間がかかります)
+3. もう一度`python evaluate_model.py`を実行し、元モデルと比較する
+
+設定を比べるときは、1回に1つだけ変え、`training.output_dir`も変えてください(`evaluate.adapter_path`も合わせて変更)。
+1. `augmentation.enabled`: false / true
+2. `training.learning_rate`: 1.0e-5 / 1.0e-4
+3. `model.load_in_4bit`: true / false
 
 ### 文字起こしの実行
 1. audio_file_pathに文字起こししたい動画(音声)ファイルのパスを書き保存する

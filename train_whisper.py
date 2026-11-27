@@ -1,12 +1,9 @@
 import os
 import sys
 import torch
-from dataclasses import dataclass
 from typing import Any, Dict, List, Union
 
-import evaluate
 from datasets import load_dataset, DatasetDict
-import librosa
 
 import warnings
 warnings.filterwarnings("ignore", message=".*WhisperTokenizerFast.*")
@@ -21,8 +18,7 @@ except ImportError:
 from transformers import (
     Seq2SeqTrainingArguments,
     Seq2SeqTrainer,
-    WhisperFeatureExtractor,
-    WhisperTokenizer,
+    EarlyStoppingCallback,
     WhisperProcessor,
     WhisperForConditionalGeneration,
     BitsAndBytesConfig
@@ -34,6 +30,14 @@ from peft import (
 )
 
 from config_loader import load_config
+from augment import WhisperTransform, list_noise_files
+from filter_dataset import read_jsonl
+from projects import held_out_jsonl
+from text_utils import corpus_cer
+
+# Whisperのデコーダが扱える最大トークン数
+MAX_LABEL_TOKENS = 448
+
 
 class DataCollatorSpeechSeq2SeqWithPadding:
     def __init__(self, processor: Any):
@@ -50,6 +54,32 @@ class DataCollatorSpeechSeq2SeqWithPadding:
         batch["labels"] = labels
         return batch
 
+
+def load_splits(data_cfg, eval_paths):
+    raw = load_dataset("json", data_files=data_cfg['dataset_path'], split="train")
+    validation_path = eval_paths[0]
+
+    if validation_path:
+        validation = load_dataset("json", data_files=validation_path, split="train")
+        splits = DatasetDict({"train": raw, "validation": validation})
+    else:
+        print("警告: projects.validation が未設定のため、ランダム分割します。"
+              "同じ動画が学習と評価の両方に入るため、CERは実際より良く出ます。", file=sys.stderr)
+        split = raw.train_test_split(test_size=data_cfg['test_split_percentage'], seed=42)
+        splits = DatasetDict({"train": split["train"], "validation": split["test"]})
+
+    held_out = set()
+    for path in eval_paths:
+        if path and os.path.isfile(path):
+            held_out.update(item["audio"] for item in read_jsonl(path))
+    leaked = held_out.intersection(splits["train"]["audio"])
+    if leaked:
+        print(f"エラー: 評価用の音声 {len(leaked)} 件が学習データに含まれています。"
+              "merge_metadata.py と filter_dataset.py を実行し直してください。", file=sys.stderr)
+        sys.exit(1)
+    return splits
+
+
 def main():
     config = load_config()
     cfg = config['train_whisper']
@@ -58,13 +88,18 @@ def main():
     data_cfg = cfg['data']
     training_cfg = cfg['training']
     lora_cfg = cfg['lora']
+    augment_cfg = cfg['augmentation']
 
     MODEL_NAME_OR_PATH = model_cfg['model_name_or_path']
     LANGUAGE = model_cfg['language']
     TASK = model_cfg['task']
+    LOAD_IN_4BIT = model_cfg['load_in_4bit']
 
-    DATASET_PATH = data_cfg['dataset_path']
-    TEST_SPLIT_PERCENTAGE = data_cfg['test_split_percentage']
+    noise_files = list_noise_files(augment_cfg.get('noise_dir'))
+    if augment_cfg['enabled'] and augment_cfg['noise_prob'] > 0 and not noise_files:
+        print(f"エラー: 雑音素材が '{augment_cfg.get('noise_dir')}' にありません。"
+              "collect_noise.py を実行するか、augmentation.noise_prob を 0 にしてください。", file=sys.stderr)
+        sys.exit(1)
 
     training_args = Seq2SeqTrainingArguments(
         output_dir=training_cfg['output_dir'],
@@ -78,6 +113,10 @@ def main():
         dataloader_num_workers=4,
         dataloader_pin_memory=True,
         gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
+        # with_transform が元の列 (audio, text) を使うため、列を自動削除させない
+        remove_unused_columns=False,
+        label_names=["labels"],
 
         learning_rate=training_cfg['learning_rate'],
         lr_scheduler_type=training_cfg['lr_scheduler_type'],
@@ -89,12 +128,13 @@ def main():
         eval_steps=training_cfg['eval_steps'],
 
         load_best_model_at_end=True,
-        metric_for_best_model="wer",
+        metric_for_best_model="cer",
         greater_is_better=False,
 
         fp16=True,
         predict_with_generate=True,
         generation_max_length=225,
+        generation_num_beams=training_cfg['generation_num_beams'],
         logging_steps=training_cfg['logging_steps'],
         report_to=[],
     )
@@ -103,24 +143,23 @@ def main():
     print(training_args)
     print("---------------------------------")
 
-    # QLoRA (4bit量子化) の設定
-    bnb_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_compute_dtype=torch.float16,
-        bnb_4bit_use_double_quant=True,
-    )
-
     print(f"モデル '{MODEL_NAME_OR_PATH}' をロード中...")
-    feature_extractor = WhisperFeatureExtractor.from_pretrained(MODEL_NAME_OR_PATH)
-    tokenizer = WhisperTokenizer.from_pretrained(MODEL_NAME_OR_PATH, language=LANGUAGE, task=TASK)
     processor = WhisperProcessor.from_pretrained(MODEL_NAME_OR_PATH, language=LANGUAGE, task=TASK)
+    tokenizer = processor.tokenizer
 
-    model = WhisperForConditionalGeneration.from_pretrained(
-        MODEL_NAME_OR_PATH,
-        quantization_config=bnb_config,
-        device_map="auto",
-    )
+    load_kwargs = {"device_map": "auto"}
+    if LOAD_IN_4BIT:
+        # QLoRA (4bit量子化) の設定
+        load_kwargs["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+        )
+    else:
+        load_kwargs["torch_dtype"] = torch.float32
+
+    model = WhisperForConditionalGeneration.from_pretrained(MODEL_NAME_OR_PATH, **load_kwargs)
 
     model.generation_config.language = LANGUAGE
     model.generation_config.task = TASK
@@ -129,7 +168,17 @@ def main():
     model.config.suppress_tokens = []
     model.config.use_cache = False
 
-    model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    if augment_cfg['enabled'] and augment_cfg['spec_augment']:
+        model.config.apply_spec_augment = True
+        model.config.mask_time_prob = 0.05
+        model.config.mask_feature_prob = 0.05
+
+    if LOAD_IN_4BIT:
+        model = prepare_model_for_kbit_training(
+            model,
+            use_gradient_checkpointing=True,
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+        )
     model.enable_input_require_grads()
 
     lora_config = LoraConfig(
@@ -142,57 +191,43 @@ def main():
 
     model = get_peft_model(model, lora_config)
 
-    print("\n--- QLoRA (PEFT) 設定 ---")
+    print("\n--- LoRA (PEFT) 設定 ---")
     model.print_trainable_parameters()
     print("-----------------------\n")
 
-    print(f"データセット '{DATASET_PATH}' をロード中...")
-    raw_dataset = load_dataset("json", data_files=DATASET_PATH, split="train")
-    dataset_splits = raw_dataset.train_test_split(test_size=TEST_SPLIT_PERCENTAGE, seed=42)
-    dataset = DatasetDict({
-        "train": dataset_splits["train"],
-        "validation": dataset_splits["test"]
-    })
-    print(f"データセット情報: {dataset}")
+    print(f"データセット '{data_cfg['dataset_path']}' をロード中...")
+    dataset = load_splits(data_cfg, [held_out_jsonl(config, 'validation'), held_out_jsonl(config, 'test')])
 
-    # 前処理の前に、音声ファイルの存在・読み込み可否を軽量にチェックして不正サンプルを除外
-    # （重い特徴量抽出の前にフィルタすることでメモリ効率を改善）
-    def is_valid_audio(batch):
-        audio_path = batch["audio"]
-        if not os.path.isfile(audio_path):
-            print(f"警告: 音声ファイルが見つかりません: {audio_path}", file=sys.stderr)
+    def is_valid_sample(sample):
+        audio_path = sample["audio"]
+        if not os.path.isfile(audio_path) or os.path.getsize(audio_path) == 0:
+            print(f"警告: 音声ファイルがないか空です: {audio_path}", file=sys.stderr)
             return False
-        if os.path.getsize(audio_path) == 0:
-            print(f"警告: 音声ファイルが空です: {audio_path}", file=sys.stderr)
+        if len(tokenizer(text_target=sample["text"]).input_ids) > MAX_LABEL_TOKENS:
+            print(f"警告: テキストが長すぎます: {audio_path}", file=sys.stderr)
             return False
         return True
 
     before_filter = {k: len(v) for k, v in dataset.items()}
-    dataset = dataset.filter(is_valid_audio)
-    after_filter = {k: len(v) for k, v in dataset.items()}
-    for split in before_filter:
-        removed = before_filter[split] - after_filter[split]
+    dataset = dataset.filter(is_valid_sample)
+    for split, count in before_filter.items():
+        removed = count - len(dataset[split])
         if removed > 0:
             print(f"警告: {split} から {removed} 件の不正なサンプルを除外しました。")
+    print(f"データセット情報: {dataset}")
+    print(f"雑音素材: {len(noise_files)} 件")
 
-    def prepare_dataset(batch):
-        audio_path = batch["audio"]
-        audio_array, sampling_rate = librosa.load(audio_path, sr=16000)
-        batch["input_features"] = processor.feature_extractor(audio_array, sampling_rate=sampling_rate).input_features[0]
-        batch["labels"] = processor.tokenizer(text_target=batch["text"]).input_ids
-        return batch
-
-    print("データセットの前処理を開始します...")
-    # num_proc=1: librosaのファイルI/Oとの競合を避けるためシングルプロセスで実行
-    dataset = dataset.map(prepare_dataset, remove_columns=raw_dataset.column_names, num_proc=1)
+    train_dataset = dataset["train"].with_transform(
+        WhisperTransform(processor.feature_extractor, tokenizer, augment_cfg, noise_files))
+    eval_dataset = dataset["validation"].with_transform(
+        WhisperTransform(processor.feature_extractor, tokenizer))
 
     data_collator = DataCollatorSpeechSeq2SeqWithPadding(processor=processor)
-
-    metric = evaluate.load("wer")
 
     def compute_metrics(pred):
         pred_ids = pred.predictions
         label_ids = pred.label_ids
+        pred_ids[pred_ids == -100] = tokenizer.pad_token_id
         label_ids[label_ids == -100] = tokenizer.pad_token_id
         pred_str = tokenizer.batch_decode(pred_ids, skip_special_tokens=True)
         label_str = tokenizer.batch_decode(label_ids, skip_special_tokens=True)
@@ -200,17 +235,17 @@ def main():
         print(f"Pred:  {pred_str[0] if pred_str else 'N/A'}")
         print(f"Label: {label_str[0] if label_str else 'N/A'}")
         print("--------------------------\n")
-        wer = 100 * metric.compute(predictions=pred_str, references=label_str)
-        return {"wer": wer}
+        return {"cer": corpus_cer(label_str, pred_str)}
 
     trainer = Seq2SeqTrainer(
         args=training_args,
         model=model,
-        train_dataset=dataset["train"],
-        eval_dataset=dataset["validation"],
+        train_dataset=train_dataset,
+        eval_dataset=eval_dataset,
         data_collator=data_collator,
         compute_metrics=compute_metrics,
-        tokenizer=processor,
+        processing_class=processor,
+        callbacks=[EarlyStoppingCallback(early_stopping_patience=training_cfg['early_stopping_patience'])],
     )
 
     print("--- 学習を開始します ---")

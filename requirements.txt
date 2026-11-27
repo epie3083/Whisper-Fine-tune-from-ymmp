@@ -14,8 +14,11 @@ librosa==0.11.0
 # 話者分離
 pyannote.audio==3.1.1
 
-# WER計算 (evaluate内部で使用)
+# CER計算
 jiwer==4.0.0
+
+# 雑音収集時の発話検出
+silero-vad==5.1.2
 
 # データ処理
 numpy==1.26.4

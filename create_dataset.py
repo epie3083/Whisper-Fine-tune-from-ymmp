@@ -6,6 +6,7 @@ import subprocess
 import tqdm  # 進捗表示
 
 from config_loader import load_config
+from projects import all_projects
 
 def create_dataset_jsonl(timestamps_csv, source_media_path, output_dir, output_jsonl_path):
     audio_output_dir = os.path.join(output_dir, 'audios')
@@ -53,7 +54,8 @@ def create_dataset_jsonl(timestamps_csv, source_media_path, output_dir, output_j
                     failed_lines.append((line_num, "列が不足"))
                     continue
 
-                start_sec, end_sec, transcription = row
+                start_sec, end_sec, transcription = row[:3]
+                overlap = len(row) > 3 and row[3] == '1'
 
                 # 入力値のバリデーション
                 try:
@@ -90,7 +92,8 @@ def create_dataset_jsonl(timestamps_csv, source_media_path, output_dir, output_j
                     subprocess.run(command, check=True)
                     item = {
                         "audio": output_filename.replace('\\', '/'),
-                        "text": transcription.strip()
+                        "text": transcription.strip(),
+                        "overlap": overlap
                     }
 
                     f_jsonl.write(json.dumps(item, ensure_ascii=False) + '\n')
@@ -120,20 +123,11 @@ def create_dataset_jsonl(timestamps_csv, source_media_path, output_dir, output_j
     print("-" * 30)
 
 if __name__ == '__main__':
-    config = load_config()
-    cfg = config['create_dataset']
-
-    source_media_path = cfg['source_media_path']
-
-    media_dir = os.path.dirname(os.path.abspath(source_media_path))
-    stem = os.path.splitext(os.path.basename(source_media_path))[0]
-    timestamps_csv = os.path.join(media_dir, f"{stem}.csv")
-    output_dir = media_dir
-    output_jsonl = os.path.join(media_dir, f"{stem}.jsonl")
-
-    if not os.path.exists(source_media_path):
-        print(f"エラー: 元のメディアファイル '{source_media_path}' が見つかりません", file=sys.stderr)
-    elif not os.path.exists(timestamps_csv):
-        print(f"エラー: タイムスタンプCSV '{timestamps_csv}' が見つかりません。", file=sys.stderr)
-    else:
-        create_dataset_jsonl(timestamps_csv, source_media_path, output_dir, output_jsonl)
+    for project in all_projects(load_config()):
+        print(f"\n[{project.name}]")
+        if not os.path.exists(project.csv):
+            print(f"エラー: タイムスタンプCSV '{project.csv}' が見つかりません。", file=sys.stderr)
+            continue
+        output_dir = os.path.dirname(os.path.abspath(project.media))
+        output_jsonl = os.path.join(output_dir, os.path.basename(project.jsonl))
+        create_dataset_jsonl(project.csv, project.media, output_dir, output_jsonl)

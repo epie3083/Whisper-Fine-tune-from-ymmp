@@ -1,14 +1,47 @@
-parse_ymmp:
-  ymmp_file: "./data/EX1/EX1.ymmp"
-
-create_dataset:
-  source_media_path: "./data/EX1/EX1.mp4"
+# data_dir 内の、動画(音声)と ymmp が1つずつあるフォルダを自動で集める
+projects:
+  data_dir: "./data"
+  # 評価に使うフォルダ名を書く（例: ["EX5"]）。書かなかったフォルダはすべて学習用
+  validation: []            # モデル選択用。空ならランダム分割
+  test: []                  # 最終確認用
 
 merge_metadata:
-  input_files:
-    - "./data/EX1/EX1.jsonl"
-    - "./data/EX2/EX2.jsonl"
   output_file: "./data/metadata_combined.jsonl"
+  validation_output_file: "./data/metadata_validation.jsonl"
+  test_output_file: "./data/metadata_test.jsonl"
+
+filter_dataset:
+  input_file: "./data/metadata_combined.jsonl"
+  output_file: "./data/metadata_filtered.jsonl"
+  report_file: "./data/cer_report.csv"      # CERの高い順の一覧
+  cache_file: "./data/cer_cache.jsonl"      # 文字起こし結果（再実行時に再利用）
+  exclude_list_file: "./data/exclude.txt"   # 手動で除く音声パスを1行ずつ（なくてもよい）
+  whisper_model: "openai/whisper-large-v3"
+  language: "ja"
+  batch_size: 8
+  exclude_overlap: true
+  min_duration_sec: 0.3
+  max_duration_sec: 25.0
+  min_rms_db: -60.0
+  max_cer: null             # null は記録だけ。一覧を確認してから必要なら設定（1.0 = 100%）
+
+collect_noise:
+  margin_sec: 0.3           # 字幕の前後で使わない秒数
+  min_segment_sec: 1.0
+  max_segment_sec: 15.0
+  min_rms_db: -50.0         # これより静かな区間は捨てる
+  train_output_dir: "./data/noise_train"   # 学習用の動画から取る
+  eval_output_dir: "./data/noise_eval"     # validation / test の動画から取る
+
+evaluate:
+  base_model: "openai/whisper-large-v3"
+  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/best_adapter"
+  language: "ja"
+  noise_dir: "./data/noise_eval"
+  snr_db: 10
+  seed: 42
+  num_beams: 5
+  batch_size: 4
 
 train_whisper:
   # モデル設定
@@ -16,11 +49,23 @@ train_whisper:
     model_name_or_path: "openai/whisper-large-v3"
     language: "ja"
     task: "transcribe"
+    load_in_4bit: true      # false にすると量子化なしの LoRA
 
   # データ設定
   data:
-    dataset_path: "./data/metadata_combined.jsonl"
+    dataset_path: "./data/metadata_filtered.jsonl"
     test_split_percentage: 0.1
+
+  # 学習時のデータ拡張
+  augmentation:
+    enabled: true           # false で雑音対策なし（比較の基準）
+    noise_dir: "./data/noise_train"
+    noise_prob: 0.5
+    snr_db_range: [5, 20]   # 小さいほど雑音が大きい
+    speed_prob: 0.5
+    speed_range: 0.1
+    gain_db_range: 6
+    spec_augment: true
 
   # 学習ハイパーパラメータ
   training:
@@ -28,14 +73,16 @@ train_whisper:
     per_device_train_batch_size: 4
     per_device_eval_batch_size: 2
     gradient_accumulation_steps: 4
-    learning_rate: 1.0e-5
-    lr_scheduler_type: "linear"
+    learning_rate: 1.0e-5   # 1.0e-4 とも比較する
+    lr_scheduler_type: "cosine"
     warmup_steps: 200
     max_steps: 5000
     save_steps: 250
     save_total_limit: 3
     eval_steps: 250
     logging_steps: 50
+    generation_num_beams: 5
+    early_stopping_patience: 5  # CERがこの回数の評価で改善しなければ終了
 
   # LoRA 設定
   lora:
@@ -52,7 +99,8 @@ train_whisper:
 
 inference:
   base_model: "openai/whisper-large-v3"
-  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/checkpoint-2000"
+  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/best_adapter"
+  language: "ja"
   audio_file_path: "./EX3.mp4"
   output_subtitle_file: "字幕.txt"
   gpu_batch_size: 4

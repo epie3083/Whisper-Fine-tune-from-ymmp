@@ -209,6 +209,8 @@ def main():
             batch_size=GPU_BATCH_SIZE,
             return_timestamps=True,
             generate_kwargs={
+                "language": cfg.get('language', 'ja'),
+                "task": "transcribe",
                 "no_repeat_ngram_size": 3,
                 "temperature": 0.0
             }
