@@ -26,6 +26,13 @@ class Project:
         return os.path.splitext(self.media)[0] + ".jsonl"
 
 
+def is_up_to_date(output, *inputs) -> bool:
+    """output があり、どの input よりも新しければ True（作り直し不要）。"""
+    if not os.path.isfile(output):
+        return False
+    return all(os.path.getmtime(output) >= os.path.getmtime(path) for path in inputs)
+
+
 def apply_auto_split(held_out, names, split_file):
     """指定のない validation / test を1フォルダずつ選び、split_file に記録して固定する。"""
     roles = [role for role in ("validation", "test") if not held_out[role]]

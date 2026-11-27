@@ -89,6 +89,19 @@ def read_exclude_list(path):
         return {line.strip().replace("\\", "/") for line in f if line.strip()}
 
 
+def input_fingerprint(cfg, items, excluded):
+    """入力データ・音声・除外リスト・設定のどれかが変われば値が変わる。"""
+    audio_states = []
+    for item in items:
+        if os.path.isfile(item["audio"]):
+            stat = os.stat(item["audio"])
+            audio_states.append([stat.st_size, stat.st_mtime_ns])
+        else:
+            audio_states.append(None)
+    payload = json.dumps([cfg, items, audio_states, sorted(excluded)], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def main():
     cfg = load_config()["filter_dataset"]
 
@@ -96,12 +109,21 @@ def main():
         print(f"エラー: 入力ファイル '{cfg['input_file']}' が見つかりません。", file=sys.stderr)
         sys.exit(1)
 
+    items = read_jsonl(cfg["input_file"])
+    excluded = read_exclude_list(cfg.get("exclude_list_file"))
+
+    stamp_path = cfg["output_file"] + ".done"
+    fingerprint = input_fingerprint(cfg, items, excluded)
+    if os.path.isfile(cfg["output_file"]) and os.path.isfile(stamp_path):
+        with open(stamp_path, "r", encoding="utf-8") as f:
+            if f.read() == fingerprint:
+                print("入力に変更がないため、データの掃除をスキップします。")
+                return
+
     import jiwer
     import numpy as np
     import tqdm
 
-    items = read_jsonl(cfg["input_file"])
-    excluded = read_exclude_list(cfg.get("exclude_list_file"))
     reasons = {}
     candidates = []
 
@@ -135,6 +157,8 @@ def main():
     with open(cfg["output_file"], "w", encoding="utf-8") as f:
         for item in kept:
             f.write(json.dumps({"audio": item["audio"], "text": item["text"]}, ensure_ascii=False) + "\n")
+    with open(stamp_path, "w", encoding="utf-8") as f:
+        f.write(fingerprint)
 
     print("-" * 30)
     print(f"入力 {len(items)} 件 -> 出力 {len(kept)} 件 ({100 * len(kept) / max(len(items), 1):.1f}%)")
