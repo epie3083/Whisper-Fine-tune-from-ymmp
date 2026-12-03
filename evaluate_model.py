@@ -1,10 +1,11 @@
 """元モデルと学習後モデルのCERを、そのままの音声と雑音を追加した音声で比較する。"""
 import os
 import sys
+from datetime import datetime
 
 import numpy as np
 
-from config_loader import load_config, require_cuda
+from config_loader import load_config, require_cuda, resolve_adapter_path, resolve_noise_dir
 from augment import SAMPLE_RATE, list_noise_files, load_random_segment, mix_noise
 from filter_dataset import read_jsonl
 from projects import held_out_jsonls
@@ -30,7 +31,10 @@ def main():
 
     datasets = [path for path in held_out_jsonls(config) if path and os.path.isfile(path)]
     if not datasets:
-        print("エラー: 評価用データがありません。merge_metadata.py を実行してください。", file=sys.stderr)
+        print("エラー: 評価用データがありません。次のどちらかを確認してください。\n"
+              "  ・merge_metadata.py（または prepare.py）を実行したか\n"
+              "  ・data 内のフォルダが3つ以上あるか（3つ未満だと評価用を自動で選びません）。"
+              "少ないときは config.yaml の projects.validation / test にフォルダ名を書いてください。", file=sys.stderr)
         sys.exit(1)
 
     import torch
@@ -38,7 +42,7 @@ def main():
     from peft import PeftModel
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
-    noise_files = list_noise_files(cfg.get("noise_dir"))
+    noise_files = list_noise_files(resolve_noise_dir(config, "eval"))
     conditions = [("そのまま", None)]
     if noise_files:
         conditions.append((f"雑音追加 SNR {cfg['snr_db']}dB", cfg["snr_db"]))
@@ -50,12 +54,20 @@ def main():
     dtype = torch.float16
     processor = WhisperProcessor.from_pretrained(cfg["base_model"])
 
-    adapter = cfg.get("adapter_path")
+    adapter = resolve_adapter_path(config, "evaluate")
     models = [("元モデル", None)]
-    if adapter and os.path.isdir(adapter):
+    if os.path.isdir(adapter):
+        weights = [p for p in (os.path.join(adapter, n) for n in ("adapter_model.safetensors", "adapter_model.bin"))
+                   if os.path.isfile(p)]
+        if not weights:
+            print(f"エラー: アダプタのフォルダ '{adapter}' に adapter_model.safetensors がありません。"
+                  "学習の途中で止まったか、別のフォルダを指しています。", file=sys.stderr)
+            sys.exit(1)
+        saved = datetime.fromtimestamp(os.path.getmtime(weights[0]))
+        print(f"学習後モデルのアダプタ: {os.path.abspath(adapter)}（保存 {saved:%Y-%m-%d %H:%M}）")
         models.append(("学習後", adapter))
     else:
-        print("アダプタがないため、元モデルだけを評価します。")
+        print(f"アダプタ '{adapter}' がないため、元モデルだけを評価します。")
 
     results = []
     for model_name, adapter_path in models:
@@ -89,6 +101,8 @@ def main():
         torch.cuda.empty_cache()
 
     print("\n--- 評価結果（CERは低いほど良い） ---")
+    if len(models) > 1:
+        print(f"学習後 = {os.path.abspath(models[1][1])}")
     for dataset_path, model_name, condition_name, cer, count in sorted(results, key=lambda r: r[0]):
         print(f"{dataset_path} ({count}件) | {model_name} | {condition_name} | CER {cer:.2f}%")
 

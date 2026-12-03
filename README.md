@@ -36,9 +36,10 @@ YMM4（ゆっくりムービーメーカー4）のプロジェクトファイル
 
 ### 評価用データの指定
 - 指定は不要です。モデル選択用(validation)と最終確認用(test)のフォルダが1つずつ自動で選ばれ、`data/eval_split.json`に記録されます(データを追加しても変わりません)
+- **選ばれるのは、最初にスクリプトを実行した時点の`data`内のフォルダからです。全データを置いてから最初に実行してください**
 - 自分で決める場合は、`config.yaml`の`projects.validation`と`projects.test`にフォルダ名を書く
 - 評価用でないフォルダはすべて学習用になります
-- フォルダが3つ未満のときは自動選択せず、クリップ単位のランダム分割になります
+- フォルダが3つ未満のときは自動選択しません。学習はクリップ単位のランダム分割で動きますが、`evaluate_model.py`は評価用データがなく動かないので、`projects.validation`などに指定してください
 - 選ばれたフォルダの字幕は、音声と合っているか手で確認してください
 - 学習を始めた後に`eval_split.json`を削除すると、学習に使った動画が評価用になることがあります
 
@@ -63,7 +64,7 @@ YMM4（ゆっくりムービーメーカー4）のプロジェクトファイル
 2. `python train_whisper.py`を実行する(時間がかかります)
 3. もう一度`python evaluate_model.py`を実行し、元モデルと比較する
 
-設定を比べるときは、1回に1つだけ変え、`training.output_dir`も変えてください(`evaluate.adapter_path`も合わせて変更)。
+学習の結果は`outputs/`の下に保存されます(Git対象外)。設定を比べるときは、1回に1つだけ変え、`training.output_dir`の名前も変えてください(例: `./outputs/lr1e4`)。評価と文字起こしは、指定がなければ`output_dir`の`best_adapter`を自動で使います(評価結果にアダプタの場所と保存時刻が表示されます)。`output_dir`に学習済みのファイルがあると、上書きを防ぐため学習は始まりません。過去のモデルを評価するときは、`evaluate.adapter_path`にそのパスを書きます。
 1. `augmentation.enabled`: false / true
 2. `training.learning_rate`: 1.0e-5 / 1.0e-4
 3. `model.load_in_4bit`: true / false
@@ -88,8 +89,10 @@ YMM4（ゆっくりムービーメーカー4）のプロジェクトファイル
 │           └── ...
 │   └── EX2/
 │        ...
-├── whisper-large-v3-ja-qlora-finetuned/
-│   └── checkpoint-1000/
+├── outputs/
+│   └── whisper-large-v3-ja-qlora-finetuned/
+│       ├── checkpoint-1000/
+│       └── best_adapter/
 ├── 字幕.txt
 ├── config.yaml
 ├── parse_ymmp.py

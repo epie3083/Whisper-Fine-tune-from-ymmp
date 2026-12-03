@@ -22,7 +22,7 @@ import warnings
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
-from config_loader import load_config
+from config_loader import load_config, resolve_adapter_path
 
 TARGET_SAMPLE_RATE = 16000
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -152,7 +152,7 @@ def main():
     cfg = config['inference']
 
     BASE_MODEL = cfg['base_model']
-    ADAPTER_PATH = cfg['adapter_path']
+    ADAPTER_PATH = resolve_adapter_path(config, 'inference')
     AUDIO_FILE_PATH = cfg['audio_file_path']
     OUTPUT_SUBTITLE_FILE = cfg['output_subtitle_file']
     GPU_BATCH_SIZE = cfg['gpu_batch_size']

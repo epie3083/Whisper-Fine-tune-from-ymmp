@@ -37,9 +37,9 @@ collect_noise:
 
 evaluate:
   base_model: "openai/whisper-large-v3"
-  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/best_adapter"
+  adapter_path: null        # null なら train_whisper.training.output_dir の best_adapter。過去のモデルを評価するときだけ書く
   language: "ja"
-  noise_dir: "./data/noise_eval"
+  noise_dir: null           # null なら collect_noise.eval_output_dir
   snr_db: 10
   seed: 42
   num_beams: 1              # ビームサーチは短いクリップで繰り返しの暴走が出たため使わない
@@ -62,7 +62,7 @@ train_whisper:
   # 学習時のデータ拡張
   augmentation:
     enabled: true           # false で雑音対策なし（比較の基準）
-    noise_dir: "./data/noise_train"
+    noise_dir: null         # null なら collect_noise.train_output_dir
     noise_prob: 0.5
     snr_db_range: [5, 20]   # 小さいほど雑音が大きい
     speed_prob: 0.5
@@ -72,7 +72,7 @@ train_whisper:
 
   # 学習ハイパーパラメータ
   training:
-    output_dir: "./whisper-large-v3-ja-qlora-finetuned"
+    output_dir: "./outputs/whisper-large-v3-ja-qlora-finetuned"   # outputs/ の下に置く（Git対象外）。学習済みのファイルがあると学習は始まらないので、比較実験では名前を変える（例: ./outputs/lr1e4）
     per_device_train_batch_size: 4
     per_device_eval_batch_size: 16
     gradient_accumulation_steps: 4
@@ -103,7 +103,7 @@ train_whisper:
 
 inference:
   base_model: "openai/whisper-large-v3"
-  adapter_path: "./whisper-large-v3-ja-qlora-finetuned/best_adapter"
+  adapter_path: null        # null なら train_whisper.training.output_dir の best_adapter
   language: "ja"
   audio_file_path: "./EX3.mp4"
   output_subtitle_file: "字幕.txt"

@@ -7,7 +7,8 @@ venv/
 # 学習データ・雑音素材・CERの一覧
 data/
 
-# 学習済みモデル
+# 学習済みモデル（学習の出力先は outputs/ の下にまとめる）
+outputs/
 whisper-*-finetuned*/
 
 # 動画・音声・YMM4プロジェクト（data/ の外に置いた場合）

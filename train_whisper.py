@@ -1,3 +1,4 @@
+import glob
 import os
 import sys
 import torch
@@ -29,7 +30,7 @@ from peft import (
     get_peft_model,
 )
 
-from config_loader import load_config, require_cuda
+from config_loader import load_config, require_cuda, resolve_noise_dir
 from augment import WhisperTransform, list_noise_files
 from filter_dataset import read_jsonl
 from projects import held_out_jsonls
@@ -98,9 +99,20 @@ def main():
     TASK = model_cfg['task']
     LOAD_IN_4BIT = model_cfg['load_in_4bit']
 
-    noise_files = list_noise_files(augment_cfg.get('noise_dir'))
+    output_dir = training_cfg['output_dir']
+    existing = glob.glob(os.path.join(glob.escape(output_dir), "checkpoint-*")) + \
+        glob.glob(os.path.join(glob.escape(output_dir), "best_adapter"))
+    if existing:
+        print(f"エラー: 出力先 '{output_dir}' に学習済みのファイルがあります。上書きや、古い"
+              "チェックポイントとの混在を防ぐため、学習を始めません。\n"
+              "  ・別の実験なら training.output_dir の名前を変えてください（評価と推論は自動で追従します）\n"
+              "  ・同じ設定でやり直すなら、そのフォルダを削除または名前変更してください", file=sys.stderr)
+        sys.exit(1)
+
+    noise_dir = resolve_noise_dir(config, 'train')
+    noise_files = list_noise_files(noise_dir)
     if augment_cfg['enabled'] and augment_cfg['noise_prob'] > 0 and not noise_files:
-        print(f"エラー: 雑音素材が '{augment_cfg.get('noise_dir')}' にありません。"
+        print(f"エラー: 雑音素材が '{noise_dir}' にありません。"
               "collect_noise.py を実行するか、augmentation.noise_prob を 0 にしてください。", file=sys.stderr)
         sys.exit(1)
 
