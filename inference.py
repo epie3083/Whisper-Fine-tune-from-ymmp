@@ -18,14 +18,6 @@ import bisect
 import getpass
 import tqdm
 
-try:
-    from pyannote.audio import Pipeline
-    from pyannote.core import Segment
-except ImportError:
-    print("エラー: pyannote.audio がインストールされていません。", file=sys.stderr)
-    print("pip install pyannote.audio を実行してください。", file=sys.stderr)
-    sys.exit(1)
-
 import warnings
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -109,6 +101,52 @@ def find_dominant_speaker(chunk_start: float, chunk_end: float, speaker_segments
     return dominant_speaker
 
 
+def run_diarization(audio_data: np.ndarray, model_name: str, token) -> list:
+    """話者分離を実行して (開始, 終了, 話者) のリストを返す。モデルを読み込めなければ None。"""
+    try:
+        from pyannote.audio import Pipeline
+    except ImportError:
+        print("エラー: pyannote.audio がインストールされていません。", file=sys.stderr)
+        return None
+
+    print(f"\n[ステップ3/6] 話者ダイアライゼーションモデル '{model_name}' をロードしています...")
+    try:
+        diarization_pipeline = Pipeline.from_pretrained(model_name, use_auth_token=token)
+        diarization_pipeline.to(torch.device(DEVICE))
+        print("Pyannoteモデルのロードが完了しました。")
+    except Exception as e:
+        print(f"エラー: Pyannoteモデル '{model_name}' のロードに失敗しました。: {e}", file=sys.stderr)
+        print("Hugging Faceのトークン (HF_TOKEN) が必要か、ライセンス同意が必要かもしれません。", file=sys.stderr)
+        return None
+
+    print(f"\n[ステップ4/6] 話者ダイアライゼーションを実行しています...")
+    audio_input_dict = {
+        "waveform": torch.tensor(audio_data[np.newaxis, :], device=DEVICE, dtype=torch.float32),
+        "sample_rate": TARGET_SAMPLE_RATE
+    }
+
+    speaker_segments = []
+    try:
+        diarization_result = diarization_pipeline(audio_input_dict)
+        print("話者ダイアライゼーションが完了しました。")
+
+        for segment, track, label in diarization_result.itertracks(yield_label=True):
+            speaker_segments.append((segment.start, segment.end, label))
+
+        if not speaker_segments:
+            print("警告: Pyannote が話者を検出できませんでした。")
+
+    except Exception as e:
+        print(f"エラー: 話者ダイアライゼーション実行中にエラーが発生しました。: {e}", file=sys.stderr)
+        print("話者情報なしで文字起こしを続行します。", file=sys.stderr)
+        speaker_segments = []
+
+    # 話者の判定を終えたモデルは不要なので、GPUメモリを空ける
+    del diarization_pipeline
+    torch.cuda.empty_cache()
+    return speaker_segments
+
+
 def main():
     config = load_config()
     cfg = config['inference']
@@ -119,6 +157,7 @@ def main():
     OUTPUT_SUBTITLE_FILE = cfg['output_subtitle_file']
     GPU_BATCH_SIZE = cfg['gpu_batch_size']
     PYANNOTE_MODEL = cfg['pyannote_model']
+    DIARIZATION = cfg.get('diarization', True)
     FFMPEG_BIN_PATH = cfg.get('ffmpeg_bin_path')
 
     if FFMPEG_BIN_PATH:
@@ -127,15 +166,19 @@ def main():
 
     print(f"GPUバッチサイズを {GPU_BATCH_SIZE} に設定しました。")
 
-    HF_TOKEN = os.environ.get("HF_TOKEN")
-    if HF_TOKEN is None:
-        print("環境変数 'HF_TOKEN' が設定されていません。")
-        HF_TOKEN = getpass.getpass("Hugging Face トークンを入力してください: ")
-        if not HF_TOKEN.strip():
-            print("警告: トークンが空です。pyannote.audio のモデルロードに失敗する可能性があります。")
-            HF_TOKEN = None
-        else:
-            print("トークンが入力されました")
+    HF_TOKEN = None
+    if DIARIZATION:
+        HF_TOKEN = os.environ.get("HF_TOKEN")
+        if HF_TOKEN is None:
+            print("環境変数 'HF_TOKEN' が設定されていません。")
+            HF_TOKEN = getpass.getpass("Hugging Face トークンを入力してください: ")
+            if not HF_TOKEN.strip():
+                print("警告: トークンが空です。pyannote.audio のモデルロードに失敗する可能性があります。")
+                HF_TOKEN = None
+            else:
+                print("トークンが入力されました")
+    else:
+        print("話者分離は無効です（inference.diarization: false）。トークンは不要です。")
 
     print(f"[ステップ2/6] ベースモデル '{BASE_MODEL}' とアダプタ '{ADAPTER_PATH}' をロードしています...")
 
@@ -165,41 +208,13 @@ def main():
         print("音声の抽出に失敗したため、処理を中断します。")
         return
 
-    print(f"\n[ステップ3/6] 話者ダイアライゼーションモデル '{PYANNOTE_MODEL}' をロードしています...")
-    try:
-        diarization_pipeline = Pipeline.from_pretrained(
-            PYANNOTE_MODEL,
-            use_auth_token=HF_TOKEN
-        )
-        diarization_pipeline.to(torch.device(DEVICE))
-        print("Pyannoteモデルのロードが完了しました。")
-    except Exception as e:
-        print(f"エラー: Pyannoteモデル '{PYANNOTE_MODEL}' のロードに失敗しました。: {e}", file=sys.stderr)
-        print("Hugging Faceのトークン (HF_TOKEN) が必要か、ライセンス同意が必要かもしれません。", file=sys.stderr)
-        return
-
-    print(f"\n[ステップ4/6] 話者ダイアライゼーションを実行しています...")
-    audio_tensor_for_pyannote = torch.tensor(audio_data[np.newaxis, :], device=DEVICE, dtype=torch.float32)
-    audio_input_dict = {
-        "waveform": audio_tensor_for_pyannote,
-        "sample_rate": TARGET_SAMPLE_RATE
-    }
-
     speaker_segments = []
-    try:
-        diarization_result = diarization_pipeline(audio_input_dict)
-        print("話者ダイアライゼーションが完了しました。")
-
-        for segment, track, label in diarization_result.itertracks(yield_label=True):
-            speaker_segments.append((segment.start, segment.end, label))
-
-        if not speaker_segments:
-            print("警告: Pyannote が話者を検出できませんでした。")
-
-    except Exception as e:
-        print(f"エラー: 話者ダイアライゼーション実行中にエラーが発生しました。: {e}", file=sys.stderr)
-        print("話者情報なしで文字起こしを続行します。", file=sys.stderr)
-        speaker_segments = [] # 失敗した場合は空リストとして続行
+    if DIARIZATION:
+        speaker_segments = run_diarization(audio_data, PYANNOTE_MODEL, HF_TOKEN)
+        if speaker_segments is None:
+            return
+    else:
+        print("\n[ステップ3,4/6] 話者分離は無効のため、スキップします。")
 
     print(f"\n[ステップ5/6] Whisperによる文字起こしを開始します...")
     print("（オーディオの長さに応じて、これには数分かかる場合があります）")
@@ -253,18 +268,20 @@ def main():
         text = chunk.get('text', '').strip()
 
         if text:
-            speaker_label = find_dominant_speaker(start_time, end_time, speaker_segments, seg_starts)
-
             start_time_str = format_time_hmsms(start_time)
 
-            line = f"{start_time_str}[{speaker_label}]{text}"
+            if DIARIZATION:
+                speaker_label = find_dominant_speaker(start_time, end_time, speaker_segments, seg_starts)
+                line = f"{start_time_str}[{speaker_label}]{text}"
+            else:
+                line = f"{start_time_str}{text}"
             final_subtitle_lines.append(line)
 
     try:
         with open(OUTPUT_SUBTITLE_FILE, 'w', encoding='utf-8') as f:
             f.write('\n'.join(final_subtitle_lines))
         print("-" * 30)
-        print(f"✅ 完了: 話者分離字幕ファイル '{OUTPUT_SUBTITLE_FILE}' を作成しました。")
+        print(f"✅ 完了: 字幕ファイル '{OUTPUT_SUBTITLE_FILE}' を作成しました。")
         print("--- 生成された字幕 (先頭5行) ---")
         for line in final_subtitle_lines[:5]:
             print(line)

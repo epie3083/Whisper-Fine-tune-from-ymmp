@@ -108,5 +108,6 @@ inference:
   audio_file_path: "./EX3.mp4"
   output_subtitle_file: "字幕.txt"
   gpu_batch_size: 4
+  diarization: true         # false で話者分離を行わない（HFトークン不要。出力は [時刻]本文 のみ）
   pyannote_model: "pyannote/speaker-diarization-3.1"
   ffmpeg_bin_path: null  # FFmpegがPATHにある場合は null
