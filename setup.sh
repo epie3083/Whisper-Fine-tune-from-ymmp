@@ -36,7 +36,8 @@ pip install \
 
 echo ""
 echo "[3/4] 依存パッケージをインストール中..."
-pip install -r requirements.txt
+# torch を固定して指定し、依存関係の解決で CPU 版に差し替わらないようにする
+pip install -r requirements.txt torch==${TORCH_VERSION} torchaudio==${TORCH_VERSION}
 
 echo ""
 echo "[4/4] インストール確認..."
@@ -52,6 +53,10 @@ print(f'  transformers: {transformers.__version__}')
 print(f'  peft: {peft.__version__}')
 print(f'  datasets: {datasets.__version__}')
 print('  All packages OK')
+
+import sys, pyannote.audio, silero_vad, bitsandbytes
+if not torch.cuda.is_available():
+    sys.exit('エラー: PyTorch が GPU を使えません。')
 "
 
 echo ""
