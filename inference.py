@@ -73,7 +73,7 @@ def load_audio_with_ffmpeg(audio_path: str, sr: int = TARGET_SAMPLE_RATE) -> np.
 # 指定された時間範囲で最も長く話した話者を見つける
 def find_dominant_speaker(chunk_start: float, chunk_end: float, speaker_segments: list, seg_starts: list) -> str:
     if not speaker_segments:
-        return "[話者不明]" # デフォルト
+        return "話者不明" # デフォルト
 
     # seg_startsはspeaker_segmentsの各seg_startのリスト
     idx = bisect.bisect_right(seg_starts, chunk_end)
@@ -95,7 +95,7 @@ def find_dominant_speaker(chunk_start: float, chunk_end: float, speaker_segments
             overlap_duration[speaker] = overlap_duration.get(speaker, 0) + overlap
 
     if not overlap_duration:
-        return "[話者不明]"
+        return "話者不明"
 
     dominant_speaker = max(overlap_duration, key=overlap_duration.get)
     return dominant_speaker

@@ -121,6 +121,9 @@ def main():
                 print("入力に変更がないため、データの掃除をスキップします。")
                 return
 
+    # 文字起こしでGPUが要るので、全クリップを読む前に確認する
+    require_cuda()
+
     import jiwer
     import numpy as np
     import tqdm

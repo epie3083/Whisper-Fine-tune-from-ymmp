@@ -74,7 +74,9 @@ def apply_auto_split(held_out, names, split_file):
     for role, name in zip(new_roles, candidates):
         held_out[role] = [name]
         record[role] = [name]
-        print(f"{role} 用のフォルダを自動で選びました: {name}（'{split_file}' に記録）")
+        print(f"{role} 用のフォルダを自動で選びました: {name}（'{split_file}' に記録。"
+              f"対象は今あるフォルダ{len(names)}個の中から。データを足しても変わらないので、"
+              "全データを置いてからの実行をおすすめします）")
 
     os.makedirs(os.path.dirname(split_file) or ".", exist_ok=True)
     with open(split_file, "w", encoding="utf-8") as f:
